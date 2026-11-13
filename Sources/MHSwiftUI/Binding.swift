@@ -37,3 +37,31 @@ extension Binding {
 }
 
 
+extension Binding where Value: Equatable & Sendable {
+    /// Returns a binding that ignores writes if the new value equals the current value.
+    public func removeDuplicates() -> Binding<Value> {
+        Binding(
+            get: { wrappedValue },
+            set: { newValue, transaction in
+                if wrappedValue == newValue { return }
+                wrappedValue = newValue
+            }
+        )
+        .transaction(transaction)
+    }
+}
+
+// allows for:
+//    .navigationDestination(for: Person.ID.self) { personID in
+//        if let $person = $people[id: personID] {
+extension Binding where Value: MutableCollection & RangeReplaceableCollection, Value.Element: Identifiable {
+    /// Returns a direct index binding projection for an item matching `id`.
+    /// Access is O(1) once resolved, avoiding closure overhead inside model classes.
+    subscript(id id: Value.Element.ID) -> Binding<Value.Element>? {
+        guard let index = self.wrappedValue.firstIndex(where: { $0.id == id }) else {
+            return nil
+        }
+        return self[index] // Leverages Apple's native O(1) array index binding!
+    }
+}
+

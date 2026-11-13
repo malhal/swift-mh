@@ -4,41 +4,39 @@ import PackageDescription
 let package = Package(
     name: "swift-mh",
     platforms: [
-        .iOS(.v17),   // Sets minimum to iOS 17 (recommended for 2026)
-        .macOS(.v14)  // Sets minimum to macOS Sonoma
+        .iOS(.v17),
+        .macOS(.v14)
     ],
     products: [
+        // Individual modular products
         .library(name: "MH", targets: ["MH"]),
         .library(name: "MHFoundation", targets: ["MHFoundation"]),
         .library(name: "MHSwiftUI", targets: ["MHSwiftUI"]),
         .library(name: "MHSwiftData", targets: ["MHSwiftData"]),
         .library(name: "MHCoreData", targets: ["MHCoreData"]),
     ],
-    //dependencies: [
-        // This points to the folder created by the Git Submodule
-    //    .package(path: "swift-mh-swiftui")
-    //    ],
+    dependencies: [
+        // Add external SPM dependencies here if needed
+    ],
     targets: [
+        // Umbrella target aggregating sub-modules
         .target(
             name: "MH",
-            dependencies: ["MHSwiftUI", "MHFoundation", "MHSwiftData", "MHCoreData"]
+            dependencies: [
+                "MHFoundation",
+                "MHSwiftUI",
+                "MHSwiftData",
+                "MHCoreData"
+            ]
         ),
-        .target(
-            name: "MHFoundation"
-        ),
-        .target(
-            name: "MHSwiftData"
-        ),
-        .target(
-            name: "MHCoreData"
-        ),
+        .target(name: "MHFoundation"),
+        .target(name: "MHSwiftData",
+                dependencies: ["MHFoundation"]
+               ),
+        .target(name: "MHCoreData"),
         .target(
             name: "MHSwiftUI",
             dependencies: ["MHFoundation"]
         )
     ]
 )
-
-
-
-

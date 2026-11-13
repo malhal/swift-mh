@@ -27,4 +27,25 @@ extension NSManagedObjectContext {
     }
  
     
+    /// Evaluates all inserted, updated, and deleted objects in the context to determine
+    /// if there are genuine persistent changes that differ from the store baseline.
+    ///
+    /// Unlike `hasChanges` or the object-level `hasPersistentChangedValues`, this ignores
+    /// transient focus/touch edits where properties were mutated back to their original values.
+    public var hasPersistentChanges: Bool {
+        // 1. Insertions or deletions are always structural database changes
+        if !insertedObjects.isEmpty || !deletedObjects.isEmpty {
+            return true
+        }
+        
+        // 2. Inspect registered updated objects for true net value diffs
+        for object in updatedObjects {
+            if object.hasPersistentChangedValues {
+                return true
+            }
+        }
+        
+        return false
+    }
 }
+

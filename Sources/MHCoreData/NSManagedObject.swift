@@ -37,9 +37,148 @@ extension NSManagedObject {
         }
     }
     
+    public var isValidForUpdate: Bool {
+        do {
+            try validateForUpdate()
+            return true
+        } catch {
+            return false
+        }
+    }
+    
     /// Resolves `self` inside a target context, obtaining a permanent ID first if needed.
     public func inContext(_ targetContext: NSManagedObjectContext) -> Self {
         // works even if it is a temporary ID
         return targetContext.object(with: objectID) as! Self
     }
+    
+  
+    
 }
+
+
+
+// 1. Declare a protocol for Core Data entities
+public protocol KeyPathRootAnchored: NSManagedObject {}
+
+// 2. Extend NSManagedObject to conform by default
+extension NSManagedObject: KeyPathRootAnchored {}
+
+// 3. Put KeyPath helpers in a constrained protocol extension
+extension KeyPathRootAnchored {
+    
+    public func validateValue<Value>(
+        _ value: Value?,
+        for keyPath: KeyPath<Self, Value>
+    ) throws {
+        let key = keyPath._kvcKeyPathString!
+        var valueToValidate: AnyObject? = value as AnyObject?
+        try self.validateValue(&valueToValidate, forKey: key)
+    }
+    
+    /// Subscript that validates incoming values against Core Data KVC rules.
+    /// If validation fails, the assignment is rejected and the property remains unchanged.
+    public subscript<Value>(validated keyPath: ReferenceWritableKeyPath<Self, Value>) -> Value {
+        get {
+            return self[keyPath: keyPath]
+        }
+        set {
+            do {
+                // 1. Validate the candidate value using your existing thrower
+                try validateValue(newValue, for: keyPath)
+                
+                // 2. Assign only if validation passed
+                self[keyPath: keyPath] = newValue
+            } catch {
+                print("⚠️ [KeyPath validation failed] Property '\(keyPath._kvcKeyPathString ?? "\(keyPath)")' rejected value '\(newValue)': \(error.localizedDescription)")
+                // Value assignment is skipped, preserving managed object context integrity.
+            }
+        }
+    }
+    
+    /// Returns the committed value from the persistent store snapshot for a single keypath.
+    //    public func committedValue<Value>(for keyPath: KeyPath<Self, Value>) -> Value? {
+    //        guard let key = keyPath._kvcKeyPathString else { return nil }
+    //        let dict = committedValues(forKeys: [key])
+    //
+    //        guard let rawValue = dict[key], !(rawValue is NSNull) else {
+    //            return nil
+    //        }
+    //        return rawValue as? Value
+    //    }
+    //
+    
+    /// Read-only subscript returning the committed value from the persistent store snapshot for a keypath.
+    /// Returns `nil` if the value has not been saved, is `NSNull`, or cannot be cast to `Value`.
+    public subscript<Value>(committed keyPath: KeyPath<Self, Value>) -> Value? {
+        guard let key = keyPath._kvcKeyPathString else { return nil }
+        let dict = committedValues(forKeys: [key])
+        
+        guard let rawValue = dict[key], !(rawValue is NSNull) else {
+            return nil
+        }
+        return rawValue as? Value
+    }
+    
+    /// Generic KeyPath subscript for non-optional UI projections and live sanitization
+    public subscript(sanitized keyPath: ReferenceWritableKeyPath<Self, String?>) -> String {
+        get {
+            self[keyPath: keyPath] ?? ""
+        }
+        set {
+            self[keyPath: keyPath] = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+    
+   
+    /// String representation subscript for optional native Swift properties (e.g., \.countInt).
+    public subscript<Value, Format: ParseableFormatStyle>(
+        _ keyPath: ReferenceWritableKeyPath<Self, Value?>,
+        format format: Format
+    ) -> String
+    where Format.FormatOutput == String, Format.FormatInput == Value {
+        get {
+            if let value = self[keyPath: keyPath] {
+                return format.format(value)
+            } else {
+                return ""
+            }
+        }
+        set {
+            if newValue.isEmpty {
+                self[keyPath: keyPath] = nil
+            } else {
+                do {
+                    let parsedValue = try format.parseStrategy.parse(newValue)
+                    
+                    // STRICT ROUND-TRIP CHECK:
+                    // Re-format the parsed value back to a string and compare against raw text
+                    let reformatted = format.format(parsedValue)
+                    guard reformatted == newValue else {
+                        // "34a" re-formatted to "34" -> Mismatch! Force nil.
+                        self[keyPath: keyPath] = nil
+                        return
+                    }
+                    
+                    //if self.isValid(parsedValue, for: keyPath) {
+                        self[keyPath: keyPath] = parsedValue
+                  //  } else {
+                  //      self[keyPath: keyPath] = nil
+                  //  }
+                } catch {
+                    self[keyPath: keyPath] = nil
+                }
+            }
+        }
+    }
+}
+
+// Helper to convert generic Numeric types back to double/int values suitable for NSNumber initialization
+private func dynamicCastToNumber<T: Numeric>(_ value: T) -> Double {
+    if let doubleVal = value as? Double { return doubleVal }
+    if let intVal = value as? Int { return Double(intVal) }
+    if let floatVal = value as? Float { return Double(floatVal) }
+    if let int64Val = value as? Int64 { return Double(int64Val) }
+    return 0.0
+}
+
