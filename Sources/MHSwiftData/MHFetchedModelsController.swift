@@ -127,7 +127,11 @@ public class MHFetchedModelsController<T: PersistentModel> {
             queue: .main
         ) { [weak self] notification in
             guard let self else { return }
-            self.handleContextChanges(notification)
+            // Extract the Sendable data you need here
+            //let userInfo = notification.userInfo
+            MainActor.assumeIsolated {
+                self.handleContextChanges()
+            }
         }
         
         saveObserverToken = NotificationCenter.default.addObserver(
@@ -136,17 +140,21 @@ public class MHFetchedModelsController<T: PersistentModel> {
             queue: .main
         ) { [weak self] notification in
             guard let self else { return }
-            self.handleContextSave(notification)
+            // Extract the Sendable data you need here
+            //let userInfo = notification.userInfo 
+            MainActor.assumeIsolated {
+                self.handleContextSave()
+            }
         }
     }
     
-    private func handleContextChanges(_ notification: Notification) {
+    private func handleContextChanges() {
         delegate?.controllerWillChangeContent(self)
         fetchInfo?.applyChanges(from: modelContext)
         delegate?.controllerDidChangeContent(self)
     }
     
-    private func handleContextSave(_ notification: Notification) {
+    private func handleContextSave() {
         fetchInfo?.reset()
     }
     
@@ -162,7 +170,7 @@ public class MHFetchedModelsController<T: PersistentModel> {
         self.fetchInfo = try FetchInfo(modelContext: modelContext, fetchDescriptor: fd)
     }
     
-    deinit {
+    isolated deinit {
         // Clean up only our specific tokens safely
         if let changeObserverToken {
             NotificationCenter.default.removeObserver(changeObserverToken)

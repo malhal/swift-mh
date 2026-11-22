@@ -1,5 +1,9 @@
-// swift-tools-version: 5.9
+// swift-tools-version: 6.0
 import PackageDescription
+
+let sharedSwiftSettings: [SwiftSetting] = [
+    
+]
 
 let package = Package(
     name: "swift-mh",
@@ -15,9 +19,11 @@ let package = Package(
         .library(name: "MHSwiftData", targets: ["MHSwiftData"]),
         .library(name: "MHCoreData", targets: ["MHCoreData"]),
     ],
+    
     dependencies: [
         // Add external SPM dependencies here if needed
     ],
+    
     targets: [
         // Umbrella target aggregating sub-modules
         .target(
@@ -27,16 +33,23 @@ let package = Package(
                 "MHSwiftUI",
                 "MHSwiftData",
                 "MHCoreData"
-            ]
+            ],
+            swiftSettings: sharedSwiftSettings
         ),
-        .target(name: "MHFoundation"),
+        .target(name: "MHFoundation",
+                swiftSettings: sharedSwiftSettings),
         .target(name: "MHSwiftData",
-                dependencies: ["MHFoundation"]
+                dependencies: ["MHFoundation", "MHSwiftUI"],
+                swiftSettings: sharedSwiftSettings
                ),
-        .target(name: "MHCoreData"),
+        .target(name: "MHCoreData",
+                dependencies: ["MHFoundation"],
+                swiftSettings: sharedSwiftSettings),
         .target(
             name: "MHSwiftUI",
-            dependencies: ["MHFoundation"]
+            dependencies: ["MHFoundation"],
+            swiftSettings: sharedSwiftSettings
         )
-    ]
+    ],
+    swiftLanguageModes: [.v6],
 )
