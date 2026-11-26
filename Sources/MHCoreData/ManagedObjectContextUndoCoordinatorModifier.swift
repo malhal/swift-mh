@@ -2,9 +2,11 @@
 //  ManagedObjectContextModifier.swift
 //  swift-mh
 //
+import CoreData
+import MHFoundation
 #if canImport(SwiftUI)
 import SwiftUI
-import MHFoundation
+
 //
 public extension View {
     func managedObjectContextUndoCoordinator(managedObjectContext: NSManagedObjectContext) -> some View {
