@@ -5,8 +5,8 @@ import PackageDescription
 let package = Package(
     name: "swift-mh",
     platforms: [
-        .iOS(.v17),
-        .macOS(.v14)
+        .iOS("17.4"),      // Predicate's description, which EquatableFetchDescriptor compares
+        .macOS("14.4")
     ],
     products: [
         // Individual modular products
