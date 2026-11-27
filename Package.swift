@@ -16,11 +16,11 @@ let package = Package(
         .library(name: "MHSwiftData", targets: ["MHSwiftData"]),
         .library(name: "MHCoreData", targets: ["MHCoreData"]),
     ],
-    
+
     dependencies: [
         // Add external SPM dependencies here if needed
     ],
-    
+
     targets: [
         // Umbrella target aggregating sub-modules
         .target(
@@ -30,22 +30,17 @@ let package = Package(
                 "MHSwiftUI",
                 "MHSwiftData",
                 "MHCoreData"
-            ],
-            swiftSettings: sharedSwiftSettings
+            ]
         ),
-        .target(name: "MHFoundation",
-                swiftSettings: sharedSwiftSettings),
+        .target(name: "MHFoundation"),
         .target(name: "MHSwiftData",
-                dependencies: ["MHFoundation", "MHSwiftUI"],
-                swiftSettings: sharedSwiftSettings
+                dependencies: ["MHFoundation", "MHSwiftUI"]
                ),
         .target(name: "MHCoreData",
-                dependencies: ["MHFoundation"],
-                swiftSettings: sharedSwiftSettings),
+                dependencies: ["MHFoundation"]),
         .target(
             name: "MHSwiftUI",
-            dependencies: ["MHFoundation"],
-            swiftSettings: sharedSwiftSettings
+            dependencies: ["MHFoundation"]
         )
     ],
     swiftLanguageModes: [.v6],
