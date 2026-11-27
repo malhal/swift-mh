@@ -10,7 +10,7 @@ import Foundation
 //KeyPathComparator
 extension SortComparator {
     /// Returns a copy of the comparator with the opposite sort order.
-    func reversed() -> Self {
+    public func reversed() -> Self {
         var copy = self
         copy.order = (self.order == .forward ? .reverse : .forward)
         return copy

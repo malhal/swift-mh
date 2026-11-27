@@ -15,7 +15,8 @@ import SwiftData
 #if canImport(SwiftUI)
 import SwiftUI
 
-public protocol MHQuery<ResultType>: Equatable {
+// SendableMetatype, so the modifier can use a query's conformance on the main actor.
+public protocol MHQuery<ResultType>: Equatable, SendableMetatype {
     associatedtype ResultType: PersistentModel
     func configure(descriptor: inout FetchDescriptor<ResultType>)
 }
@@ -55,30 +56,40 @@ public struct MHQueryModifier<Q: MHQuery>: ViewModifier {
             .onChange(of: observer.changeCount) {
                 handleResults(.success(observer.controller?.fetchedModels ?? []))
             }
-            .onChange(of: Trigger(contextID: ObjectIdentifier(context), query: query), initial: true) { old, new in
-                let controller: MHFetchedModelsController<Q.ResultType>
-                
-                if let existingController = observer.controller, existingController.modelContext === context {
-                    controller = existingController
-                } else {
-                    controller = MHFetchedModelsController(modelContext: context, sortBy: [])
-                    observer.controller = controller
+            .onAppear {
+                // Not onChange(initial: true), which fetches again every time the view appears.
+                if observer.controller == nil {
+                    update()
                 }
-                
-                // Build and apply configuration via the query protocol
-                var descriptor = FetchDescriptor<Q.ResultType>()
-                query.configure(descriptor: &descriptor)
-                
-                controller.predicate = descriptor.predicate
-                controller.sortBy = descriptor.sortBy
-                controller.nonSortingPropertiesToFetch = descriptor.propertiesToFetch
-                
-                let result = Result {
-                    try controller.performFetch()
-                    return controller.fetchedModels
-                }
-                handleResults(result)
             }
+            .onChange(of: Trigger(contextID: ObjectIdentifier(context), query: query)) {
+                update()
+            }
+    }
+    
+    private func update() {
+        let controller: MHFetchedModelsController<Q.ResultType>
+        
+        if let existingController = observer.controller, existingController.modelContext === context {
+            controller = existingController
+        } else {
+            controller = MHFetchedModelsController(modelContext: context, sortBy: [])
+            observer.controller = controller
+        }
+        
+        // Build and apply configuration via the query protocol
+        var descriptor = FetchDescriptor<Q.ResultType>()
+        query.configure(descriptor: &descriptor)
+        
+        controller.predicate = descriptor.predicate
+        controller.sortBy = descriptor.sortBy
+        controller.nonSortingPropertiesToFetch = descriptor.propertiesToFetch
+        
+        let result = Result {
+            try controller.performFetch()
+            return controller.fetchedModels
+        }
+        handleResults(result)
     }
     
     @MainActor

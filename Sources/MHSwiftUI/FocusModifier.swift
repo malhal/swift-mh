@@ -43,7 +43,13 @@ private struct FocusModifier<T: Hashable>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-        		.focused($focused)
+            .focused($focused)
+            .onAppear {
+                // The binding may already be this value before the view appears.
+                if binding == value {
+                    focused = true
+                }
+            }
             .onChange(of: binding) { _, newValue in
                 focused = (newValue == value)
             }

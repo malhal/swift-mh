@@ -35,7 +35,7 @@ public struct UndoManagerView<Content: View>: NSViewRepresentable {
     let undoManager: UndoManager
     let content: Content
     
-    init(undoManager: UndoManager, @ViewBuilder content: () -> Content) {
+    public init(undoManager: UndoManager, @ViewBuilder content: () -> Content) {
         self.undoManager = undoManager
         self.content = content()
     }

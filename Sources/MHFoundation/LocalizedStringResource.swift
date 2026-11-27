@@ -1,5 +1,5 @@
 //
-//  swiftUI.swift
+//  LocalizedStringResource.swift
 //  swift-mh
 //
 //  Created by Malcolm Hall on 19/02/2026.
@@ -12,59 +12,23 @@ public extension LocalizedStringResource.BundleDescription {
         LocalizedStringResource(keyAndValue, table: table, bundle: self)
     }
     
-    struct SwiftUI {
-        static var bundle: LocalizedStringResource.BundleDescription {
-            .atURL(Bundle.swiftUI.bundleURL)
-        }
-//        public var infoPlist: InfoPlist {
-//            .init(bundle: Self.bundle)
-//        }
-        public var mainMenu: MainMenu { .init() }
-        
-        public struct MainMenu {
-            
-            static let table = "MainMenu"
-            
-            // Static key
-            public func edit() -> LocalizedStringResource { self("Edit") }
-            
-            // Dynamic call
-            public func callAsFunction(_ value: String.LocalizationValue) -> LocalizedStringResource {
-                bundle.localizedStringResource(value, table: Self.table)
-            }
-            
-            public func about(name: LocalizedStringResource? = nil) -> LocalizedStringResource {
-                // 1. Resolve the name with a proper fallback chain.
-                // We use the parameter if provided, otherwise check the Main App InfoPlist.
-                let resolvedName: LocalizedStringResource
-                
-                if let name {
-                    resolvedName = name
-                } else {
-                    // This block only executes if name is nil
-                    let infoPlist = InfoPlist(bundle: .main)
-                    resolvedName = infoPlist.bundleDisplayName
-                    ?? infoPlist.bundleName
-                    ?? self("App")
-                }
-                
-                // 2. Interpolate the concrete resource.
-                // This triggers the correct 'About %@' lookup.
-                return self("About \(resolvedName)")
-            }
-        }
-    }
-    
-    public struct InfoPlist {
-        let bundle: LocalizedStringResource.BundleDescription
+    /// Strings from a bundle's InfoPlist table, e.g. its localized name.
+    struct InfoPlist {
+        let bundle: Bundle
         static let table = "InfoPlist"
         
-        public var bundleName: LocalizedStringResource {
-            self(kCFBundleNameKey)
+        /// The bundle's `CFBundleName`, localized, or nil if its Info.plist doesn't have one.
+        public var bundleName: LocalizedStringResource? {
+            // Falls back to the Info.plist value, rather than the key, when the InfoPlist table
+            // doesn't localize it.
+            guard let name = bundle.name else { return nil }
+            return LocalizedStringResource("CFBundleName", defaultValue: "\(name)", table: Self.table, bundle: bundle)
         }
         
-        public var bundleDisplayName: LocalizedStringResource {
-            self("CFBundleDisplayName")
+        /// The bundle's `CFBundleDisplayName`, localized, or nil if its Info.plist doesn't have one.
+        public var bundleDisplayName: LocalizedStringResource? {
+            guard let displayName = bundle.displayName else { return nil }
+            return LocalizedStringResource("CFBundleDisplayName", defaultValue: "\(displayName)", table: Self.table, bundle: bundle)
         }
         
         public func callAsFunction(_ keyAndValue: CFString) -> LocalizedStringResource {
@@ -72,20 +36,13 @@ public extension LocalizedStringResource.BundleDescription {
         }
         
         public func callAsFunction(_ keyAndValue: String.LocalizationValue) -> LocalizedStringResource {
-            bundle.localizedStringResource(keyAndValue, table: Self.table)
+            LocalizedStringResource(keyAndValue, table: Self.table, bundle: bundle)
         }
     }
 }
 
 public extension LocalizedStringResource {
-    // This is the "Magic Link"
-    // It allows Text(.swiftUI.mainMenu.edit) to work because the compiler
-    // sees 'swiftUI' as a static property returning a specific type.
-    static var swiftUI: BundleDescription.SwiftUI {
-        .init()
-    }
-    
-    public static func infoPlist(for bundle: LocalizedStringResource.BundleDescription = .main) -> BundleDescription.InfoPlist {
+    static func infoPlist(for bundle: Bundle = .main) -> BundleDescription.InfoPlist {
         .init(bundle: bundle)
     }
 }

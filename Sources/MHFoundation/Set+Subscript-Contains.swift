@@ -9,7 +9,7 @@ import Foundation
 
 extension Set {
     /// Generic subscript that maps element presence to a Bool
-    subscript(contains element: Element) -> Bool {
+    public subscript(contains element: Element) -> Bool {
         get {
             self.contains(element)
         }

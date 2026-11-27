@@ -15,13 +15,14 @@ extension View {
     /// `modelContainer(for:isUndoEnabled:)` on a window's view, which creates a whole container per window.
     ///
     /// When `isAutosaveEnabled` is true, the context autosaves. On macOS it's also saved when the
-    /// window closes, because SwiftData's autosave doesn't save then and loses the changes. Pass false
-    /// to save explicitly instead.
+    /// window closes, because SwiftData's autosave doesn't save then and loses the changes. It's false
+    /// by default, so save each edit straight away instead.
     ///
     /// When `isUndoEnabled` is true, the context uses the window's undo manager, so undo is scoped to
     /// the window too. The context lasts as long as the window's views; if the system disconnects the
-    /// window, any unsaved changes are lost.
-    public func sceneModelContext(_ container: ModelContainer, isAutosaveEnabled: Bool = true, isUndoEnabled: Bool = false) -> some View {
+    /// window, any unsaved changes are lost. Changing the container, `isAutosaveEnabled` or the undo
+    /// manager creates a new context, which also loses any unsaved changes.
+    public func sceneModelContext(_ container: ModelContainer, isAutosaveEnabled: Bool = false, isUndoEnabled: Bool = false) -> some View {
         modifier(SceneModelContextModifier(container: container, isAutosaveEnabled: isAutosaveEnabled, isUndoEnabled: isUndoEnabled))
     }
 }
@@ -33,54 +34,52 @@ private struct SceneModelContextModifier: ViewModifier {
 
     @Environment(\.undoManager) private var undoManager
 
-    // Keeps the window's context across redraws and, on macOS, saves it when the window closes.
-    @State private var coordinator = SceneModelContextCoordinator()
+    // The window's context, kept across recomputations of body so its unsaved changes survive.
+    // Created in onAppear, and again in onChange when any input it's made from changes.
+    @State private var modelContext: ModelContext?
 
-    init(container: ModelContainer, isAutosaveEnabled: Bool, isUndoEnabled: Bool) {
-        self.container = container
-        self.isAutosaveEnabled = isAutosaveEnabled
-        self.isUndoEnabled = isUndoEnabled
+    /// Every input the context is made from.
+    private struct Trigger: Equatable {
+        let container: ModelContainer
+        let isAutosaveEnabled: Bool
+        let undoManager: UndoManager?
+    }
+
+    private var trigger: Trigger {
+        Trigger(container: container, isAutosaveEnabled: isAutosaveEnabled, undoManager: isUndoEnabled ? undoManager : nil)
     }
 
     func body(content: Content) -> some View {
-        let modelContext = coordinator.modelContext(for: container, isAutosaveEnabled: isAutosaveEnabled, undoManager: isUndoEnabled ? undoManager : nil)
-        content
-            .modelContext(modelContext)
-            // SwiftData's autosave doesn't save when a Mac window closes, so save then instead.
-            .onWindowClose {
-                coordinator.saveIfAutosaving()
-            }
-    }
-}
-
-/// Holds a window's `ModelContext`, creating a new one only when the container changes, so unsaved
-/// changes survive redraws.
-@MainActor
-final class SceneModelContextCoordinator {
-    private var modelContext: ModelContext?
-
-    /// Returns the window's context, creating it if there isn't one for `container` yet.
-    func modelContext(for container: ModelContainer, isAutosaveEnabled: Bool, undoManager: UndoManager?) -> ModelContext {
-        if let modelContext, modelContext.container == container {
-            // Updated in place, because a new context would discard unsaved changes.
-            if modelContext.autosaveEnabled != isAutosaveEnabled {
-                modelContext.autosaveEnabled = isAutosaveEnabled
-            }
-            if modelContext.undoManager !== undoManager {
-                modelContext.undoManager = undoManager
-            }
-            return modelContext
+        if let modelContext {
+            content
+                .modelContext(modelContext)
+                .onChange(of: trigger) {
+                    self.modelContext = makeModelContext(trigger)
+                }
+                // SwiftData's autosave doesn't save when a Mac window closes, so save then instead.
+                .onWindowClose {
+                    saveIfAutosaving()
+                }
+        } else {
+            ContentUnavailableView("Model Context Not Available Yet", systemImage: "cylinder.split.1x2")
+                .onAppear {
+                    // Only appears while there's no context, so no need to check for one.
+                    modelContext = makeModelContext(trigger)
+                }
         }
-        let modelContext = ModelContext(container)
-        modelContext.autosaveEnabled = isAutosaveEnabled
-        modelContext.undoManager = undoManager
-        self.modelContext = modelContext
+    }
+
+
+    private func makeModelContext(_ trigger: Trigger) -> ModelContext {
+        let modelContext = ModelContext(trigger.container)
+        modelContext.autosaveEnabled = trigger.isAutosaveEnabled
+        modelContext.undoManager = trigger.undoManager
         return modelContext
     }
 
     /// Saves unsaved changes if the context autosaves, e.g. when its window closes. Otherwise the app
     /// saves explicitly, so it's left to the app.
-    func saveIfAutosaving() {
+    private func saveIfAutosaving() {
         guard let modelContext, modelContext.autosaveEnabled, modelContext.hasChanges else { return }
         // The window is closing, so there's nowhere left to show an error.
         try? modelContext.save()

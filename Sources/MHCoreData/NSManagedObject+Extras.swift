@@ -2,31 +2,6 @@ import CoreData
 
 extension NSManagedObject {
     
-    /// Generates a type-safe, optimized database-level SELECT DISTINCT query for a specific field.
-    /// - Parameter keyPath: The Swift KeyPath of the attribute you want unique values for.
-    /// - Returns: An NSFetchRequest configured to return arrays of distinct dictionaries.
-    public static func fetchRequestForUniqueValues<Root: NSManagedObject, Value>(
-        _ keyPath: KeyPath<Root, Value>
-    ) -> NSFetchRequest<NSDictionary> {
-        
-        // 1. Convert the Swift KeyPath into a Core Data string key path
-        let expression = NSExpression(forKeyPath: keyPath)
-        let propertyName = expression.keyPath
-        
-        // 2. Initialize the dictionary-style request
-        let request = NSFetchRequest<NSDictionary>(entityName: String(describing: self))
-        request.resultType = .dictionaryResultType
-        request.returnsDistinctResults = true
-        
-        // 3. Target only the requested attribute column
-        request.propertiesToFetch = [propertyName]
-        
-        // 4. Order the results sequentially
-        request.sortDescriptors = [NSSortDescriptor(key: propertyName, ascending: true)]
-        
-        return request
-    }
-    
     /// True if the object passes Core Data insertion rules without throwing.
     public var isValidForInsert: Bool {
         do {
@@ -46,9 +21,13 @@ extension NSManagedObject {
         }
     }
     
-    /// Resolves `self` inside a target context, obtaining a permanent ID first if needed.
-    public func inContext(_ targetContext: NSManagedObjectContext) -> Self {
-        // works even if it is a temporary ID
+    /// Resolves `self` inside a target context, obtaining a permanent ID first if needed, since
+    /// another context can't resolve a temporary one.
+    public func inContext(_ targetContext: NSManagedObjectContext) throws -> Self {
+        if objectID.isTemporaryID, let managedObjectContext {
+            try managedObjectContext.obtainPermanentIDs(for: [self])
+        }
+        // object(with:) returns an instance of the ID's entity class, which is this class.
         return targetContext.object(with: objectID) as! Self
     }
     
@@ -64,14 +43,49 @@ public protocol KeyPathRootAnchored: NSManagedObject {}
 // 2. Extend NSManagedObject to conform by default
 extension NSManagedObject: KeyPathRootAnchored {}
 
+/// Thrown when a key path has no Key-Value Coding string, i.e. it isn't to an `@objc` property.
+public struct NonKVCKeyPathError: Error {
+    /// The key path's description, e.g. `\Item.count`.
+    public let keyPath: String
+}
+
 // 3. Put KeyPath helpers in a constrained protocol extension
 extension KeyPathRootAnchored {
+    
+    /// Generates a type-safe, optimized database-level SELECT DISTINCT query for a specific field.
+    /// - Parameter keyPath: The Swift KeyPath of the attribute you want unique values for.
+    /// - Returns: An NSFetchRequest configured to return arrays of distinct dictionaries.
+    public static func fetchRequestForUniqueValues<Value>(
+        _ keyPath: KeyPath<Self, Value>
+    ) -> NSFetchRequest<NSDictionary> {
+        
+        // 1. Convert the Swift KeyPath into a Core Data string key path
+        let expression = NSExpression(forKeyPath: keyPath)
+        let propertyName = expression.keyPath
+        
+        // 2. Initialize the dictionary-style request, for this class's entity, which may be named
+        // differently from the class.
+        let request = NSFetchRequest<NSDictionary>()
+        request.entity = entity()
+        request.resultType = .dictionaryResultType
+        request.returnsDistinctResults = true
+        
+        // 3. Target only the requested attribute column
+        request.propertiesToFetch = [propertyName]
+        
+        // 4. Order the results sequentially
+        request.sortDescriptors = [NSSortDescriptor(key: propertyName, ascending: true)]
+        
+        return request
+    }
     
     public func validateValue<Value>(
         _ value: Value?,
         for keyPath: KeyPath<Self, Value>
     ) throws {
-        let key = keyPath._kvcKeyPathString!
+        guard let key = keyPath._kvcKeyPathString else {
+            throw NonKVCKeyPathError(keyPath: "\(keyPath)")
+        }
         var valueToValidate: AnyObject? = value as AnyObject?
         try self.validateValue(&valueToValidate, forKey: key)
     }

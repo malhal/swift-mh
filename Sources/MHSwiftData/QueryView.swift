@@ -23,9 +23,9 @@ public struct QueryView<T: PersistentModel, Content: View>: View {
     }
     
     public struct Context {
-        let results: [T]
-        let error: Error?
-        let modelContext: ModelContext
+        public let results: [T]
+        public let error: Error?
+        public let modelContext: ModelContext
     }
 }
 #endif

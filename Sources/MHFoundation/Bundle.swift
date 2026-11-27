@@ -8,8 +8,6 @@
 import Foundation
 
 public extension Bundle {
-    static let swiftUI = Bundle(identifier: "com.apple.SwiftUI")!
-    
     var name: String? {
         object(forInfoDictionaryKey: "CFBundleName") as? String
     }
@@ -18,9 +16,3 @@ public extension Bundle {
         object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
     }
 }
-
-#if canImport(SwiftUI)
-import SwiftUI
-
-
-#endif

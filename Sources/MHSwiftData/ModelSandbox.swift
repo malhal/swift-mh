@@ -11,13 +11,14 @@ import SwiftData
 import Observation
 
 extension ModelContext  {
-    /// Creates an isolated scratchpad context and fetches a local sandbox copy of the given item.
-    func makeSandbox<T: PersistentModel>(for persistentModelID: T.ID) -> ModelSandbox<T> where T.ID == PersistentIdentifier {
+    /// Creates an isolated scratchpad context and fetches a local sandbox copy of the given item, or
+    /// returns nil if there's no `T` with that identifier.
+    public func makeSandbox<T: PersistentModel>(for persistentModelID: T.ID) -> ModelSandbox<T>? where T.ID == PersistentIdentifier {
         let sandboxContext = ModelContext(self.container)
         sandboxContext.autosaveEnabled = false
         
         guard let model = sandboxContext.model(for: persistentModelID) as? T else {
-            fatalError("Failed to resolve sandbox model for type \(T.self)")
+            return nil
         }
         
         return ModelSandbox(context: sandboxContext, model: model)
@@ -26,10 +27,10 @@ extension ModelContext  {
     
 }
 
-struct ModelSandbox<T: PersistentModel>: Identifiable {
-    var id: PersistentIdentifier {
+public struct ModelSandbox<T: PersistentModel>: Identifiable {
+    public var id: PersistentIdentifier {
         model.persistentModelID
     }
-    let context: ModelContext
-    let model: T
+    public let context: ModelContext
+    public let model: T
 }

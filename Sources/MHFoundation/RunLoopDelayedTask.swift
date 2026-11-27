@@ -8,16 +8,23 @@
 
 import Foundation
 
-class RunLoopDelayedTask {
+/// Performs an action after a delay on the main run loop, replacing any action still pending.
+@MainActor
+public final class RunLoopDelayedTask {
     private var timer: Timer?
 
-    func perform(after delay: TimeInterval, action: @escaping () -> Void) {
+    public init() { }
+
+    public func perform(after delay: TimeInterval, action: @escaping @MainActor () -> Void) {
         // 1. Invalidate any existing pending timer (like cancelPreviousPerformRequests)
         timer?.invalidate()
 
         // 2. Create a non-repeating closure-based timer
         let newTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { _ in
-            action()
+            // Scheduled on the main run loop, because this class is main actor isolated.
+            MainActor.assumeIsolated {
+                action()
+            }
         }
 
         // 3. Optional: Add to common run loop modes so it fires correctly 
@@ -27,12 +34,12 @@ class RunLoopDelayedTask {
         self.timer = newTimer
     }
 
-    func cancel() {
+    public func cancel() {
         timer?.invalidate()
         timer = nil
     }
     
-    deinit {
+    isolated deinit {
         // Crucial: Ensure the timer is ripped out of the run loop
         // if this object is deallocated prematurely.
         cancel()
