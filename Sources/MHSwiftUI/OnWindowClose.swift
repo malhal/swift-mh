@@ -28,18 +28,16 @@ extension View {
 #if os(macOS)
 private struct OnWindowCloseModifier: ViewModifier {
     let action: () -> Void
-
+    
     // Lasts as long as the window's views, observing that window's closing.
     @State private var observer = WindowCloseObserver()
-
+    
     func body(content: Content) -> some View {
         // Kept current, so the action captures the latest values when the window closes.
         let _ = observer.action = action
         content
-            .background {
-                WindowReader { window in
-                    observer.window = window
-                }
+            .onWindowChange { window in
+                observer.window = window
             }
     }
 }

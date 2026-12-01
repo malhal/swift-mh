@@ -9,41 +9,48 @@
 import SwiftUI
 import AppKit
 
-/// Reports the `NSWindow` its view is in, which SwiftUI doesn't otherwise expose. Place it in a
-/// window's background; `onWindow` is called when the view moves into a window, and with nil when
-/// it leaves.
-///
-/// ```swift
-/// content
-///     .background {
-///         WindowReader { window in
-///             coordinator.window = window
-///         }
-///     }
-/// ```
-public struct WindowReader: NSViewRepresentable {
-    let onWindow: (NSWindow?) -> Void
-
-    public init(onWindow: @escaping (NSWindow?) -> Void) {
-        self.onWindow = onWindow
+extension View {
+    /// Calls `action` with the `NSWindow` this view is in, which SwiftUI doesn't otherwise expose:
+    /// when the view moves into a window, and with nil when it leaves.
+    ///
+    /// ```swift
+    /// content
+    ///     .onWindowChange { window in
+    ///         coordinator.window = window
+    ///     }
+    /// ```
+    public func onWindowChange(_ action: @escaping @MainActor (NSWindow?) -> Void) -> some View {
+        background {
+            WindowReader(action: action)
+        }
     }
+}
 
-    public func makeNSView(context: Context) -> WindowReaderView {
+/// An invisible view in the background that reports the window it moves into.
+private struct WindowReader: NSViewRepresentable {
+    let action: @MainActor (NSWindow?) -> Void
+    
+    func makeNSView(context: Context) -> WindowReaderView {
         let view = WindowReaderView()
-        view.onWindow = onWindow
+        view.action = action
         return view
     }
-
-    public func updateNSView(_ view: WindowReaderView, context: Context) {
-        view.onWindow = onWindow
+    
+    func updateNSView(_ view: WindowReaderView, context: Context) {
+        view.action = action
     }
-
-    public final class WindowReaderView: NSView {
-        var onWindow: ((NSWindow?) -> Void)?
-
-        public override func viewDidMoveToWindow() {
+    
+    final class WindowReaderView: NSView {
+        var action: (@MainActor (NSWindow?) -> Void)?
+        
+        override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            onWindow?(window)
+            action?(window)
+        }
+        
+        // Let clicks through to whatever is behind, since it only sits in the background to watch.
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            nil
         }
     }
 }

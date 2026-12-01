@@ -2,6 +2,7 @@ import CoreData
 
 extension NSManagedObject {
     
+    
     /// True if the object passes Core Data insertion rules without throwing.
     public var isValidForInsert: Bool {
         do {
@@ -110,29 +111,80 @@ extension KeyPathRootAnchored {
         }
     }
     
-    /// Returns the committed value from the persistent store snapshot for a single keypath.
-    //    public func committedValue<Value>(for keyPath: KeyPath<Self, Value>) -> Value? {
-    //        guard let key = keyPath._kvcKeyPathString else { return nil }
-    //        let dict = committedValues(forKeys: [key])
-    //
-    //        guard let rawValue = dict[key], !(rawValue is NSNull) else {
-    //            return nil
-    //        }
-    //        return rawValue as? Value
-    //    }
-    //
+        
+    public func committedValueIfChanged<Wrapped: Equatable>(for keyPath: KeyPath<Self, Wrapped?>) -> Wrapped? {
+        // 1. Safely get the KVC key string
+        let key = NSExpression(forKeyPath: keyPath).keyPath
+        
+        // 2. Check Core Data's built-in changedValues() dictionary first.
+        // If the key isn't in here, the property hasn't changed at all!
+        let changes = changedValues()
+        guard changes.keys.contains(key) else {
+            return nil
+        }
+        
+        // 3. Fetch the original committed value
+        let dict = committedValues(forKeys: [key])
+        guard let rawValue = dict[key], !(rawValue is NSNull) else {
+            return nil
+        }
+        
+        guard let committed = rawValue as? Wrapped else {
+            return nil
+        }
+        
+        // 4. Get the current value
+        let current = self[keyPath: keyPath]
+        
+        // 5. Return the committed value ONLY if it is genuinely different
+        if committed != current {
+            return committed
+        }
+        
+        return nil
+    }
     
-    /// Read-only subscript returning the committed value from the persistent store snapshot for a keypath.
-    /// Returns `nil` if the value has not been saved, is `NSNull`, or cannot be cast to `Value`.
-    public subscript<Value>(committed keyPath: KeyPath<Self, Value>) -> Value? {
+    
+    /// Returns the committed value from the persistent store snapshot for a single keypath.
+    /// By constraining `Value` to be the Wrapped type inside an Optional:
+    ///  Warning uses private api
+    public func committedValue<Wrapped>(for keyPath: KeyPath<Self, Wrapped?>) -> Wrapped? {
         guard let key = keyPath._kvcKeyPathString else { return nil }
         let dict = committedValues(forKeys: [key])
         
         guard let rawValue = dict[key], !(rawValue is NSNull) else {
             return nil
         }
-        return rawValue as? Value
+        // This casts directly to the non-optional Wrapped type (e.g., String)
+        return rawValue as? Wrapped
     }
+
+    // non-private api version
+//    public func committedValue<Wrapped>(for keyPath: KeyPath<Self, Wrapped?>) -> Wrapped? {
+//        // Safe, public way to get the KVC key string from a KeyPath
+//        let key = NSExpression(forKeyPath: keyPath).keyPath
+//        
+//        let dict = committedValues(forKeys: [key])
+//        
+//        guard let rawValue = dict[key], !(rawValue is NSNull) else {
+//            return nil
+//        }
+//        
+//        // Casts directly to the non-optional Wrapped type (e.g., String)
+//        return rawValue as? Wrapped
+//    }
+    
+    /// Read-only subscript returning the committed value from the persistent store snapshot for a keypath.
+    /// Returns `nil` if the value has not been saved, is `NSNull`, or cannot be cast to `Value`.
+//    public subscript<Value>(committed keyPath: KeyPath<Self, Value>) -> Value? {
+//        guard let key = keyPath._kvcKeyPathString else { return nil }
+//        let dict = committedValues(forKeys: [key])
+//        
+//        guard let rawValue = dict[key], !(rawValue is NSNull) else {
+//            return nil
+//        }
+//        return rawValue as? Value
+//    }
     
     /// Generic KeyPath subscript for non-optional UI projections and live sanitization
     public subscript(sanitized keyPath: ReferenceWritableKeyPath<Self, String?>) -> String {
@@ -144,6 +196,11 @@ extension KeyPathRootAnchored {
         }
     }
     
+    /// Allows TextField("Name", text: $item[\.name, default: "Fallback"])
+    public subscript(unwrapping keyPath: ReferenceWritableKeyPath<Self, String?>, default defaultValue: String = "") -> String {
+        get { self[keyPath: keyPath] ?? defaultValue }
+        set { self[keyPath: keyPath] = newValue }
+    }
    
     /// String representation subscript for optional native Swift properties (e.g., \.countInt).
     public subscript<Value, Format: ParseableFormatStyle>(
