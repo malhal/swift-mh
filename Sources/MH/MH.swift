@@ -8,6 +8,7 @@
 @_exported import MHSwiftUI
 @_exported import MHSwiftData
 @_exported import MHCoreData
+@_exported import MHCloudKit
 
 public struct MHStruct {
     public init() {

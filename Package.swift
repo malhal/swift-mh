@@ -15,6 +15,7 @@ let package = Package(
         .library(name: "MHSwiftUI", targets: ["MHSwiftUI"]),
         .library(name: "MHSwiftData", targets: ["MHSwiftData"]),
         .library(name: "MHCoreData", targets: ["MHCoreData"]),
+        .library(name: "MHCloudKit", targets: ["MHCloudKit"]),
     ],
 
     dependencies: [
@@ -29,7 +30,8 @@ let package = Package(
                 "MHFoundation",
                 "MHSwiftUI",
                 "MHSwiftData",
-                "MHCoreData"
+                "MHCoreData",
+                "MHCloudKit"
             ]
         ),
         .target(name: "MHFoundation"),
@@ -38,6 +40,7 @@ let package = Package(
                ),
         .target(name: "MHCoreData",
                 dependencies: ["MHFoundation"]),
+        .target(name: "MHCloudKit"),
         .target(
             name: "MHSwiftUI",
             dependencies: ["MHFoundation"]
