@@ -120,3 +120,93 @@ private extension NSWindow {
 }
 
 #endif
+
+#if os(iOS)
+import SwiftUI
+import UIKit
+
+extension View {
+    /// Makes `undoManager` the undo manager of the window this view is in, instead of the window's
+    /// own, so that Undo and Redo with nothing focused (the menu bar, ⌘Z, shake) use it: they go to
+    /// the window, whose `undo:` uses its `undoManager`.
+    ///
+    /// Nil turns it off: the window goes back to making its own undo manager, a new one, as it does
+    /// when it's first asked for one. So does the window this view leaves. An undo manager it didn't
+    /// set is left alone. This replaces a private instance variable of `UIWindow` (`_undoManager`)
+    /// and may stop working in a future iOS.
+    public func windowUndoManager(_ undoManager: UndoManager?) -> some View {
+        background {
+            WindowUndoManagerSetter(undoManager: undoManager)
+        }
+    }
+}
+
+/// An invisible view in the background that sets the undo manager of the window it's in.
+private struct WindowUndoManagerSetter: UIViewRepresentable {
+    let undoManager: UndoManager?
+
+    func makeUIView(context: Context) -> WindowUndoManagerSetterView {
+        let view = WindowUndoManagerSetterView()
+        view.isUserInteractionEnabled = false    // only sits in the background
+        return view
+    }
+
+    func updateUIView(_ view: WindowUndoManagerSetterView, context: Context) {
+        view.windowUndoManager = undoManager
+    }
+
+    static func dismantleUIView(_ view: WindowUndoManagerSetterView, coordinator: ()) {
+        view.windowUndoManager = nil
+    }
+
+    final class WindowUndoManagerSetterView: UIView {
+        /// The undo manager to give the window. Not `undoManager`, UIResponder's, which asks the
+        /// window.
+        var windowUndoManager: UndoManager? {
+            didSet {
+                guard windowUndoManager !== oldValue else { return }
+                apply()
+            }
+        }
+
+        /// The window whose undo manager this view set, with the one it set, to release it from that
+        /// window when it's turned off or this view leaves the window.
+        private weak var replacedWindow: UIWindow?
+        private weak var replacedUndoManager: UndoManager?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            apply()
+        }
+
+        private func apply() {
+            if let replacedWindow, replacedWindow !== window || windowUndoManager == nil {
+                replacedWindow.releaseUndoManager(replacedUndoManager)
+                self.replacedWindow = nil
+                replacedUndoManager = nil
+            }
+            guard let window, let windowUndoManager else { return }
+            window.replaceUndoManager(with: windowUndoManager)
+            replacedWindow = window
+            replacedUndoManager = windowUndoManager
+        }
+    }
+}
+
+private extension UIWindow {
+    // KVC sets the `_undoManager` instance variable, as UIWindow has no setter. The getter makes a
+    // new undo manager when it's nil.
+
+    func replaceUndoManager(with undoManager: UndoManager) {
+        guard self.undoManager !== undoManager else { return }
+        setValue(undoManager, forKey: "undoManager")
+    }
+
+    /// Clears the window's undo manager if it's still `undoManager`, so the window makes a new one
+    /// the next time it's asked for one.
+    func releaseUndoManager(_ undoManager: UndoManager?) {
+        guard let undoManager, self.undoManager === undoManager else { return }
+        setValue(nil, forKey: "undoManager")
+    }
+}
+#endif

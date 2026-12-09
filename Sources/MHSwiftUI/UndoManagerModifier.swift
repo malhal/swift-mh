@@ -92,8 +92,12 @@ public final class UndoManagerHostingView<Content: View>: NSHostingView<Content>
     /// on the `UndoManagerView`. Don't use `.focusable()` in the content: SwiftUI's focus proxy for
     /// it (`KeyViewProxy`) is then first responder, and its `undoManager` isn't this view's,
     /// although this view is its next responder.
+    ///
+    /// This view's when the first responder has none: a field editor with `allowsUndo` off (an app
+    /// registering the typing as its own steps) returns nil, and Undo and Redo were disabled.
     private var firstResponderUndoManager: UndoManager? {
-        window?.firstResponder?.undoManager
+        guard let firstResponder = window?.firstResponder else { return nil }
+        return firstResponder.undoManager ?? undoManager
     }
 
     private var undoObservers: [NSObjectProtocol] = []
