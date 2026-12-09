@@ -6,50 +6,22 @@
 //
 import Foundation
 
-//@MainActor
-//public protocol UndoableObject: AnyObject {
-//    var _undoManager: UndoManager? { get set }
-//}
-
+/// An object that holds an undo manager and registers its steps with itself as the target.
+///
+/// The undo manager's reference to a target is unowned, so a conforming class must remove its
+/// steps when it goes, in its `isolated deinit` (a protocol can't provide one):
+///
+/// ```swift
+/// isolated deinit {
+///     undoManager.removeAllActions(withTarget: self)
+/// }
+/// ```
 @MainActor
-open class UndoableObject {
-    
-    public let undoManager: UndoManager
-    
-    public init(undoManager: UndoManager) {
-        self.undoManager = undoManager
-    }
-    
-    isolated deinit {
-        undoManager.removeAllActions(withTarget: self)
-    }
-    
-    //    private var _undoManager: UndoManager?
-    //    public var undoManager: UndoManager! {
-    //        get {
-    //            _undoManager
-    //        }
-    //        set {
-    //            if _undoManager != newValue {
-    //                if let _undoManager {
-    //                    _undoManager.removeAllActions(withTarget: self)
-    //                }
-    //                _undoManager = newValue
-    //            }
-    //        }
-    //    }
-    
-}
-
-/// Lets `undoablySet` take key paths rooted at `Self`, so it works with the properties of any
-/// `UndoCoordinator` subclass. A class method can't use `Self` in a parameter type, but a protocol
-/// extension can.
-@MainActor
-public protocol UndoablySettable: AnyObject {
+public protocol UndoableObject: AnyObject {
     var undoManager: UndoManager { get }
 }
 
-extension UndoablySettable {
+extension UndoableObject {
     public func undoablySet<Value: Equatable>(
         _ keyPath: ReferenceWritableKeyPath<Self, Value>,
         to newValue: Value,
@@ -66,5 +38,3 @@ extension UndoablySettable {
         self[keyPath: keyPath] = newValue
     }
 }
-
-extension UndoableObject: UndoablySettable {}

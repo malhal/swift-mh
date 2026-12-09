@@ -16,12 +16,16 @@ import MHFoundation
 @MainActor
 open class ManagedObjectContextUndoCoordinator: UndoableObject {
 
+    public let undoManager: UndoManager
     public let managedObjectContext: NSManagedObjectContext
     
     public init(undoManager: UndoManager, managedObjectContext: NSManagedObjectContext) {
+        self.undoManager = undoManager
         self.managedObjectContext = managedObjectContext
-        
-        super.init(undoManager: undoManager)
+    }
+    
+    isolated deinit {
+        undoManager.removeAllActions(withTarget: self)
     }
     
     
@@ -81,8 +85,4 @@ open class ManagedObjectContextUndoCoordinator: UndoableObject {
         }
         undoManager.setActionName(actionName)
     }
-    
-//    isolated deinit {
-//        undoManager = nil
-//    }
 }
