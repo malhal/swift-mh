@@ -7,6 +7,7 @@
 // Posted about this design here https://developer.apple.com/forums/thread/83248?login=true&page=1#920084022
 
 import SwiftUI
+import MHFoundation
 #if os(macOS)
 
 extension View {
@@ -14,10 +15,12 @@ extension View {
     /// content has focus. Nil gives it none, so it uses the one outside it, e.g. the window's, while
     /// keeping the same view, so the content's state and focus stay when it changes.
     ///
-    /// While a text field in the content is being edited, Undo and Redo use its typing, then
-    /// `undoManager`. They never go on to the undo managers outside it, e.g. the window's. For
-    /// histories that mustn't be undone out of order, e.g. an item's edits and the library's Add
-    /// Item, which would delete the item with edits not undone.
+    /// While a text field in the content is being edited, Undo uses its typing first, then
+    /// `undoManager`, then the undo manager outside the content, e.g. the window's. Otherwise it
+    /// uses whichever of the two has the more recent step to undo, when both are stamped by an
+    /// `UndoStepOrderStamper`: e.g. a library's Delete Item, made after an item's edits, is undone
+    /// before them from the list, but not while the item's name is being edited. Redo goes back in
+    /// the order things were undone. Without stamps, `undoManager` first, then the one outside.
     public func undoManager(undoManager: UndoManager?) -> some View {
         UndoManagerView(undoManager: undoManager) {
             self
@@ -54,8 +57,8 @@ public struct UndoManagerView<Content: View>: NSViewRepresentable {
 
 /// Hosts content with its own undo manager, used by the Edit menu's Undo and Redo while the content
 /// has focus. While a view in the content with its own undo manager has focus, e.g. a text field
-/// being edited, Undo and Redo use its history (the typing), then this undo manager, never the
-/// window's.
+/// being edited, Undo and Redo use its history (the typing), then whichever of this undo manager and
+/// the one outside this view (`fallbackUndoManager`, e.g. the window's) is next by step order.
 ///
 /// NSWindow is the only AppKit class that handles undo: and redo:, so this view handles them for
 /// the first responder inside. NSWindow would use its own undo manager when no field is being
@@ -63,6 +66,15 @@ public struct UndoManagerView<Content: View>: NSViewRepresentable {
 /// to its next undo manager once the typing runs out, without ending editing first.
 public final class UndoManagerHostingView<Content: View>: NSHostingView<Content>, NSMenuItemValidation {
     var scopedUndoManager: UndoManager?
+
+    /// The undo manager outside this view, which `NSResponder` finds by asking the next responders,
+    /// e.g. the window's or an enclosing scope's. Nil where that's the scoped one itself, e.g. a
+    /// window whose undo manager is the same history, or where there's no scoped one (this view then
+    /// just uses the outside one).
+    private var fallbackUndoManager: UndoManager? {
+        guard let scopedUndoManager, let outside = super.undoManager, outside !== scopedUndoManager else { return nil }
+        return outside
+    }
 
     /// For the first responder inside: its undoManager asks the responder chain, which reaches here.
     public override var undoManager: UndoManager? {
@@ -83,22 +95,45 @@ public final class UndoManagerHostingView<Content: View>: NSHostingView<Content>
         return undoManager
     }
 
-    /// The child's own history while it has focus and can undo (e.g. a field's typing), otherwise
-    /// this view's, if it can undo.
+    /// The child's own history while it has focus and can undo (e.g. a field's typing). Then, while
+    /// a child with its own history has focus (a field being edited), this view's undo manager and
+    /// then the fallback: editing in here undoes what was done in here first, e.g. a name before a
+    /// library's newer Delete Item. Otherwise, of the two, the one whose next undo was put on its
+    /// stack most recently, made or redone (`undoStepPosition`), so e.g. after editing an item and
+    /// deleting another from the list, Undo in the list undoes the delete first. A step without a
+    /// stamp counts as the oldest, and with neither stamped, this view's comes first.
     private var undoingUndoManager: UndoManager? {
         if let childUndoManager, childUndoManager.canUndoOwnActions {
             return childUndoManager
         }
-        return undoManager?.canUndo == true ? undoManager : nil
+        let undoManagers = [undoManager, fallbackUndoManager].compactMap { $0 }.filter(\.canUndo)
+        if childUndoManager != nil {
+            return undoManagers.first
+        }
+        // max(by:) keeps the first of equal elements, so this view's undo manager wins a tie.
+        return undoManagers.max { ($0.scopeUndoStepPosition ?? .min) < ($1.scopeUndoStepPosition ?? .min) }
     }
 
-    /// In the same order as Undo: the child's own history, then this view's, e.g. redoing a change
-    /// an undo just made, after focusing the field it changed.
+    /// The child's own history first, as for Undo, e.g. redoing a change an undo just made, after
+    /// focusing the field it changed. Otherwise, of this view's undo manager and the fallback, the
+    /// one whose next redo was undone most recently (`redoStepPosition`), whichever order Undo took
+    /// them in. A redo undone before a step the other has made since (its next undo's
+    /// `undoStepOrder`) is out of date, as in a single history the new step would have cleared it,
+    /// so it's left out. A step without a stamp counts as the oldest and is never out of date.
     private var redoingUndoManager: UndoManager? {
         if let childUndoManager, childUndoManager.canRedoOwnActions {
             return childUndoManager
         }
-        return undoManager?.canRedo == true ? undoManager : nil
+        let undoManagers = [undoManager, fallbackUndoManager].compactMap { $0 }
+        return undoManagers
+            .filter { undoManager in
+                guard undoManager.canRedo else { return false }
+                guard let undonePosition = undoManager.scopeRedoStepPosition else { return true }
+                return !undoManagers.contains { other in
+                    other !== undoManager && (other.scopeUndoStepOrder ?? .min) > undonePosition
+                }
+            }
+            .max { ($0.scopeRedoStepPosition ?? .min) < ($1.scopeRedoStepPosition ?? .min) }
     }
 
     @objc func undo(_ sender: Any?) {
@@ -163,6 +198,24 @@ private extension UndoManager {
     /// Whether its own actions can be redone, as for `canUndoOwnActions`.
     var canRedoOwnActions: Bool {
         callUndoManagerImplementation(of: #selector(getter: canRedo))
+    }
+
+    /// `undoStepOrder`, where step order user info is available.
+    var scopeUndoStepOrder: Int? {
+        guard #available(macOS 15.0, *) else { return nil }
+        return undoStepOrder
+    }
+
+    /// `undoStepPosition`, where step order user info is available.
+    @MainActor var scopeUndoStepPosition: Int? {
+        guard #available(macOS 15.0, *) else { return nil }
+        return undoStepPosition
+    }
+
+    /// `redoStepPosition`, where step order user info is available.
+    @MainActor var scopeRedoStepPosition: Int? {
+        guard #available(macOS 15.0, *) else { return nil }
+        return redoStepPosition
     }
 
     private func callUndoManagerImplementation(of selector: Selector) -> Bool {
