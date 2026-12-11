@@ -12,7 +12,7 @@ extension View {
     /// typing as its own steps in `undoManager`, e.g. the window's, and every step is in one
     /// history. On iOS, also gives `undoManager` Undo and Redo buttons in the toolbar, so put this
     /// inside a `NavigationStack`.
-    public func textFieldUndoDisabled(_ undoManager: UndoManager?) -> some View {
+    public func textFieldUndoDisabled(_ undoManager: UndoManager? = nil) -> some View {
         modifier(TextFieldUndoDisabledModifier(undoManager: undoManager))
     }
 }

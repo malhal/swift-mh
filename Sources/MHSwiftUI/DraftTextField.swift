@@ -13,12 +13,14 @@ import SwiftUI
 /// text again, the field shows the binding's text, so a change from outside shows straight away.
 public struct DraftTextField: View {
     private let title: String
+    private let prompt: Text?               // shown while the field is empty, as TextField's
     @Binding private var text: String       // the parent owns it
     @State private var draft: String?       // nil means "no pending edit"
     @FocusState private var isFocused: Bool
 
-    public init(_ title: String, text: Binding<String>) {
+    public init(_ title: String, text: Binding<String>, prompt: Text? = nil) {
         self.title = title
+        self.prompt = prompt
         self._text = text
     }
 
@@ -32,7 +34,7 @@ public struct DraftTextField: View {
     }
 
     public var body: some View {
-        TextField(title, text: displayedText)
+        TextField(title, text: displayedText, prompt: prompt)
             .focused($isFocused)
             .onKeyPress(.escape) {
                 draft = nil
