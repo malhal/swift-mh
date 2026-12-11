@@ -9,7 +9,8 @@ import SwiftUI
 
 extension View {
     /// Ends a form's editing: on macOS when focus leaves its fields, on iOS when edit mode is
-    /// turned off, and on both when Return is pressed in any field. See `EditingModifier`.
+    /// turned off, and on both when Return is pressed in any field (on macOS the field keeps focus,
+    /// with its text selected). See `EditingModifier`.
     public func editing<FocusValue: Hashable>(
         focusedField: FocusState<FocusValue?>.Binding,
         endEditing: @escaping () -> Void
@@ -25,7 +26,9 @@ extension View {
 /// leaves the fields. On iOS, it's while in edit mode, turned on by the Edit button this adds to
 /// the toolbar (so put the form in a `NavigationStack`) or by double tapping a row with
 /// `beginsEditingOnDoubleTap(focusing:in:)`.
-/// Return in any field ends editing.
+/// Return in any field ends editing. On macOS the field keeps focus, with its text selected, as
+/// AppKit does: focusing nothing would make the window first responder, outside any undo scope
+/// around the form, so Undo would no longer reach the form's history. On iOS it turns edit mode off.
 struct EditingModifier<FocusValue: Hashable>: ViewModifier {
     var focusedField: FocusState<FocusValue?>.Binding
   //  let beginEditing: () -> Void
@@ -38,11 +41,11 @@ struct EditingModifier<FocusValue: Hashable>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onSubmit {
-                // Return in any field ends editing. End it here too, not only in onChange, in
-                // case the focus state doesn't change.
+                // Return in any field ends editing. Here, not in onChange: on macOS the focus
+                // state doesn't change, as the field stays focused.
                 endEditing()
-                focusedField.wrappedValue = nil
                 #if os(iOS)
+                focusedField.wrappedValue = nil
                 editMode = .inactive
                 #endif
             }
