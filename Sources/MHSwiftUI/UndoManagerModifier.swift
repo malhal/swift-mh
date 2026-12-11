@@ -4,15 +4,20 @@
 //
 //  Created by Malcolm Hall on 22/11/2026.
 //
+// Posted about this design here https://developer.apple.com/forums/thread/83248?login=true&page=1#920084022
 
 import SwiftUI
 #if os(macOS)
 
 extension View {
     /// Gives the content its own undo manager, used by the Edit menu's Undo and Redo while the
-    /// content has focus, and by text fields in it once their typing is undone. Nil gives it none, so
-    /// it uses the one outside it, e.g. the window's, while keeping the same view, so the content's
-    /// state and focus stay when it changes.
+    /// content has focus. Nil gives it none, so it uses the one outside it, e.g. the window's, while
+    /// keeping the same view, so the content's state and focus stay when it changes.
+    ///
+    /// While a text field in the content is being edited, Undo and Redo use its typing, then
+    /// `undoManager`. They never go on to the undo managers outside it, e.g. the window's. For
+    /// histories that mustn't be undone out of order, e.g. an item's edits and the library's Add
+    /// Item, which would delete the item with edits not undone.
     public func undoManager(undoManager: UndoManager?) -> some View {
         UndoManagerView(undoManager: undoManager) {
             self
@@ -48,95 +53,85 @@ public struct UndoManagerView<Content: View>: NSViewRepresentable {
 }
 
 /// Hosts content with its own undo manager, used by the Edit menu's Undo and Redo while the content
-/// has focus. While a text field in the content is being edited, Undo and Redo go through its
-/// typing and then on to this undo manager, like Contacts.
+/// has focus. While a view in the content with its own undo manager has focus, e.g. a text field
+/// being edited, Undo and Redo use its history (the typing), then this undo manager, never the
+/// window's.
+///
+/// NSWindow is the only AppKit class that handles undo: and redo:, so this view handles them for
+/// the first responder inside. NSWindow would use its own undo manager when no field is being
+/// edited, ignoring views' undoManager. While one is, it would use the field editor's, which goes on
+/// to its next undo manager once the typing runs out, without ending editing first.
 public final class UndoManagerHostingView<Content: View>: NSHostingView<Content>, NSMenuItemValidation {
     var scopedUndoManager: UndoManager?
 
     /// For the first responder inside: its undoManager asks the responder chain, which reaches here.
-    /// A text field's field editor keeps its typing in its own undo manager, which goes on to this
-    /// one once the typing runs out.
     public override var undoManager: UndoManager? {
         scopedUndoManager ?? super.undoManager
     }
 
-    /// The first responder's undo manager: this view's when it's first responder itself, or for a
-    /// view in here that asks the responder chain (e.g. a list's table view), and a field editor's
-    /// while a text field is being edited (its typing, then this view's).
-    ///
-    /// To give the content focus with no field in it focused, use `.focusable()` and `.focused(_:)`
-    /// on a view in the content (e.g. its `Form`), not `.focused(_:)` on the `UndoManagerView`.
-    /// Focusing the `UndoManagerView` hands focus to this view through AppKit, and SwiftUI doesn't
-    /// tell a field in here that was focused: its focus state stays true, so its `.onChange` of
-    /// focus doesn't run, and setting it to true again does nothing. Focusing a view in the content
-    /// keeps focus in SwiftUI, which updates the field's focus state.
-    ///
-    /// This view's when the first responder has none: SwiftUI's focus proxy for a `.focusable()`
-    /// view (`KeyViewProxy`) returns nil, although this view is its next responder, and so does a
-    /// field editor with `allowsUndo` off (an app registering the typing as its own steps). Without
-    /// this, Undo and Redo were disabled.
-    private var firstResponderUndoManager: UndoManager? {
-        guard let firstResponder = window?.firstResponder else { return nil }
-        return firstResponder.undoManager ?? undoManager
+    /// The undo manager of the first responder in here, when it keeps its own history, e.g. a text
+    /// field's field editor, which keeps the typing while the field is being edited. Nil for a first
+    /// responder using this view's: this view itself, or a view in here that asks the responder
+    /// chain (e.g. a list's table view, or a date picker). Nil too for one with none, e.g. SwiftUI's
+    /// focus proxy for `.focusable()` content (`KeyViewProxy`). Never an undo manager from outside
+    /// this view, e.g. the window's, so Undo in here never undoes its steps.
+    private var childUndoManager: UndoManager? {
+        guard let undoManager = window?.firstResponder?.undoManager,
+              undoManager !== self.undoManager,
+              undoManager !== super.undoManager,
+              undoManager !== window?.undoManager else { return nil }
+        return undoManager
     }
 
-    private var undoObservers: [NSObjectProtocol] = []
-
-    // An undo or redo of this view's undo manager can change the model under a text field being
-    // edited in here (e.g. Redo goes through the field editor, which has no typing, on to this
-    // one), and replacing the text of a field being edited records an extra, unnamed Undo in its
-    // field editor. So end editing just before, through AppKit, as SwiftUI's focus changes later.
-    // Observes every undo manager, as this view's can be the window's, which can be replaced.
-    public override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        guard window != nil, undoObservers.isEmpty else { return }
-        undoObservers = [NSNotification.Name.NSUndoManagerWillUndoChange, .NSUndoManagerWillRedoChange].map { name in
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] notification in
-                let undoManager = notification.object.map { ObjectIdentifier($0 as AnyObject) }
-                MainActor.assumeIsolated {
-                    self?.undoManagerWillChange(undoManager)
-                }
-            }
+    /// The child's own history while it has focus and can undo (e.g. a field's typing), otherwise
+    /// this view's, if it can undo.
+    private var undoingUndoManager: UndoManager? {
+        if let childUndoManager, childUndoManager.canUndoOwnActions {
+            return childUndoManager
         }
+        return undoManager?.canUndo == true ? undoManager : nil
     }
 
-    /// Ends editing if the first responder in here has its own undo manager, a field editor's, and
-    /// `undoManager` (this view's) is about to undo or redo. Not for a first responder using this
-    /// view's, e.g. a list's table view, which keeps its focus.
-    private func undoManagerWillChange(_ changingUndoManager: ObjectIdentifier?) {
-        guard let undoManager, ObjectIdentifier(undoManager) == changingUndoManager,
-              let window, let firstResponder = window.firstResponder as? NSView,
-              firstResponder !== self, firstResponder.isDescendant(of: self),
-              firstResponder.undoManager !== undoManager else { return }
-        window.makeFirstResponder(self)
+    /// In the same order as Undo: the child's own history, then this view's, e.g. redoing a change
+    /// an undo just made, after focusing the field it changed.
+    private var redoingUndoManager: UndoManager? {
+        if let childUndoManager, childUndoManager.canRedoOwnActions {
+            return childUndoManager
+        }
+        return undoManager?.canRedo == true ? undoManager : nil
     }
 
-    isolated deinit {
-        undoObservers.forEach(NotificationCenter.default.removeObserver)
-    }
-
-    // NSWindow is the only AppKit class that handles undo: and redo:, and it uses its own undo manager
-    // unless a text field is being edited, ignoring views' undoManager. So handle them here, for the
-    // first responder inside. Not undoManager itself: with a field being edited, that would skip
-    // the typing.
     @objc func undo(_ sender: Any?) {
-        firstResponderUndoManager?.undo()
+        undoOrRedo(with: undoingUndoManager, UndoManager.undo)
     }
 
     @objc func redo(_ sender: Any?) {
-        firstResponderUndoManager?.redo()
+        undoOrRedo(with: redoingUndoManager, UndoManager.redo)
     }
 
+    /// Takes focus from the child first if it's this view's undo manager while a child with its own
+    /// has focus, e.g. ending a field's editing: its step can change the field's text, and replacing
+    /// the text of a field being edited records an extra, unnamed Undo in its field editor. Through
+    /// AppKit, as SwiftUI's focus changes later.
+    private func undoOrRedo(with undoManager: UndoManager?, _ action: (UndoManager) -> () -> Void) {
+        guard let undoManager else { return }
+        if let childUndoManager, undoManager !== childUndoManager {
+            window?.makeFirstResponder(self)
+        }
+        action(undoManager)()
+    }
+    
+    
+
+    // With nothing to undo or redo, the plain title, not the one from the last validation.
     public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(undo(_:)) {
-            guard let undoManager = firstResponderUndoManager else { return false }
-            menuItem.title = undoManager.undoMenuItemTitle
-            return undoManager.canUndo
+            menuItem.title = (undoingUndoManager ?? emptyUndoManager).undoMenuItemTitle
+            return undoingUndoManager != nil
         }
         if menuItem.action == #selector(redo(_:)) {
-            guard let undoManager = firstResponderUndoManager else { return false }
-            menuItem.title = undoManager.redoMenuItemTitle
-            return undoManager.canRedo
+            menuItem.title = (redoingUndoManager ?? emptyUndoManager).redoMenuItemTitle
+            return redoingUndoManager != nil
         }
         return true
     }
@@ -147,10 +142,33 @@ public final class UndoManagerHostingView<Content: View>: NSHostingView<Content>
         true
     }
 
-    // So this view can be made first responder through AppKit, e.g. to end a field's editing before
-    // an undo, for Undo to use scopedUndoManager with nothing inside focused.
+    // So `.focused(_:)` on the UndoManagerView makes this view first responder, for Undo to use
+    // scopedUndoManager with nothing inside focused.
     public override var acceptsFirstResponder: Bool {
         true
+    }
+}
+
+/// For the Edit menu's plain Undo and Redo titles, with nothing to undo or redo.
+@MainActor private let emptyUndoManager = UndoManager()
+
+private extension UndoManager {
+    /// Whether its own actions can be undone. A field editor's undo manager (`NSCellUndoManager`)
+    /// overrides `canUndo` to go on to the next undo manager once its typing runs out, so this calls
+    /// UndoManager's own implementation, which only checks its own actions.
+    var canUndoOwnActions: Bool {
+        callUndoManagerImplementation(of: #selector(getter: canUndo))
+    }
+
+    /// Whether its own actions can be redone, as for `canUndoOwnActions`.
+    var canRedoOwnActions: Bool {
+        callUndoManagerImplementation(of: #selector(getter: canRedo))
+    }
+
+    private func callUndoManagerImplementation(of selector: Selector) -> Bool {
+        typealias Implementation = @convention(c) (UndoManager, Selector) -> ObjCBool
+        guard let implementation = class_getMethodImplementation(UndoManager.self, selector) else { return false }
+        return unsafeBitCast(implementation, to: Implementation.self)(self, selector).boolValue
     }
 }
 

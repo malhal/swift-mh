@@ -35,18 +35,20 @@ extension UndoManager.UserInfoKey {
 /// - The text field's own undo is off, so all of it is in the context's history: apply
 ///   `.textFieldUndoDisabled(_:)` (MHSwiftUI) once to the form containing the fields.
 @available(iOS 18.0, macOS 15.0, *)
-public struct ManagedObjectTextField<Object: NSManagedObject, Focus: Hashable>: View {
+public struct ManagedObjectTextField<Object: NSManagedObject>: View {
     private let title: String
     @ObservedObject private var object: Object
-    /// The attribute, to tell this field's steps apart in their user info.
-    private let keyPath: AnyKeyPath
+    /// The attribute. It's also this field's value in the form's focus state, and tells this
+    /// field's steps apart in their user info.
+    private let keyPath: PartialKeyPath<Object>
     private let getValue: (Object) -> String
     private let setValue: (Object, String) -> Void
     private let actionName: String
     private let prompt: Text?
-    /// The form's focus state, which this field sets to `field` after an undo or redo of its step.
-    private let focus: FocusState<Focus?>.Binding
-    private let field: Focus
+    /// The form's focus state, the key path of the focused field's attribute, which this field
+    /// sets to its own after an undo or redo of its step. Partial, so a form's `String` and
+    /// optional `String` fields can share it.
+    private let focus: FocusState<PartialKeyPath<Object>?>.Binding
 
     /// Whether this view is in the key window, where an undo or redo was chosen.
     @Environment(\.appearsActive) private var appearsActive
@@ -64,7 +66,7 @@ public struct ManagedObjectTextField<Object: NSManagedObject, Focus: Hashable>: 
 
     /// A field editing a `String` attribute.
     public init(_ title: String, object: Object, keyPath: ReferenceWritableKeyPath<Object, String>,
-                focus: FocusState<Focus?>.Binding, equals field: Focus, actionName: String? = nil, prompt: Text? = nil) {
+                focus: FocusState<PartialKeyPath<Object>?>.Binding, actionName: String? = nil, prompt: Text? = nil) {
         self.title = title
         self.object = object
         self.keyPath = keyPath
@@ -73,12 +75,11 @@ public struct ManagedObjectTextField<Object: NSManagedObject, Focus: Hashable>: 
         self.actionName = actionName ?? title
         self.prompt = prompt
         self.focus = focus
-        self.field = field
     }
 
     /// A field editing an optional `String` attribute, nil shown as empty.
     public init(_ title: String, object: Object, keyPath: ReferenceWritableKeyPath<Object, String?>,
-                focus: FocusState<Focus?>.Binding, equals field: Focus, actionName: String? = nil, prompt: Text? = nil) {
+                focus: FocusState<PartialKeyPath<Object>?>.Binding, actionName: String? = nil, prompt: Text? = nil) {
         self.title = title
         self.object = object
         self.keyPath = keyPath
@@ -87,11 +88,10 @@ public struct ManagedObjectTextField<Object: NSManagedObject, Focus: Hashable>: 
         self.actionName = actionName ?? title
         self.prompt = prompt
         self.focus = focus
-        self.field = field
     }
 
     private var isFocused: Bool {
-        focus.wrappedValue == field
+        focus.wrappedValue == keyPath
     }
 
     /// Read when a notification arrives, not when the body was computed: the context can be given
@@ -102,7 +102,7 @@ public struct ManagedObjectTextField<Object: NSManagedObject, Focus: Hashable>: 
 
     public var body: some View {
         TextField(title, text: text, selection: selectionBinding, prompt: prompt)
-            .focused(focus, equals: field)
+            .focused(focus, equals: keyPath)
             .onChange(of: isFocused) {
                 typingInsertionPoint = nil    // typing after a focus change is a new step
                 // The field an undo or redo moved focus to is first responder now, and has made its
@@ -214,7 +214,7 @@ public struct ManagedObjectTextField<Object: NSManagedObject, Focus: Hashable>: 
     /// undone typing began, or the end of the redone typing.
     private func showStep(changedFrom valueBeforeStep: String) {
         let isMovingFocus = !isFocused
-        focus.wrappedValue = field
+        focus.wrappedValue = keyPath
         let value = getValue(object)
         let change = TextChange(from: valueBeforeStep, to: value)
         let newSelection = TextSelection(insertionPoint: value.index(value.startIndex, offsetBy: change.newEnd))
